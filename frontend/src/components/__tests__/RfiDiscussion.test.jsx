@@ -69,7 +69,7 @@ describe("RfiDiscussion", () => {
     render(<RfiDiscussion rfiId={7} isClosed={false} />);
     await screen.findByText(/No messages yet/i);
 
-    const textarea = screen.getByPlaceholderText("Write a message…");
+    const textarea = screen.getByPlaceholderText(/^Write a message…/);
     await userEvent.type(textarea, "Hi there");
     await userEvent.click(screen.getByRole("button", { name: /send/i }));
 
@@ -89,7 +89,7 @@ describe("RfiDiscussion", () => {
     expect(
       screen.getByText(/This RFI is closed. New messages cannot be added./i)
     ).toBeInTheDocument();
-    expect(screen.queryByPlaceholderText("Write a message…")).toBeNull();
+    expect(screen.queryByPlaceholderText(/^Write a message…/)).toBeNull();
   });
 
   it("shows a friendly error when sending fails", async () => {
@@ -104,7 +104,7 @@ describe("RfiDiscussion", () => {
     render(<RfiDiscussion rfiId={7} isClosed={false} />);
     await screen.findByText(/No messages yet/i);
 
-    await userEvent.type(screen.getByPlaceholderText("Write a message…"), "x");
+    await userEvent.type(screen.getByPlaceholderText(/^Write a message…/), "x");
     await userEvent.click(screen.getByRole("button", { name: /send/i }));
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("boom"));

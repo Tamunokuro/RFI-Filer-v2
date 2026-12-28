@@ -247,6 +247,7 @@ describe("MemberDetail", () => {
       expect(api.patch).toHaveBeenCalledWith("/api/me/", {
         name: "Jane Updated",
         email: "jane@example.com",
+        email_notifications: true,
       })
     );
 

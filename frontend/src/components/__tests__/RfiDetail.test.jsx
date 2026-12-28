@@ -56,6 +56,29 @@ const RFI = {
   contract_administrators_detail: [{ id: 3, name: "Alice CA" }],
 };
 
+// Helper: answer each GET by URL, as the real API does. RfiDetail loads the RFI,
+// then its watchers, audit log and project members, so a single canned response
+// for every call would hand list endpoints an object.
+//   rfi – RFI to return; pass an array to return a different one on each reload
+//   pdf – function returning the promise for the PDF request
+function mockGet({ rfi = RFI, pdf = () => Promise.resolve({ data: new Blob() }) } = {}) {
+  const rfis = Array.isArray(rfi) ? [...rfi] : [rfi];
+  api.get.mockImplementation((url) => {
+    switch (url) {
+      case "/api/rfis/1/":
+        return Promise.resolve({ data: rfis.length > 1 ? rfis.shift() : rfis[0] });
+      case "/api/rfis/1/pdf/":
+        return pdf();
+      case "/api/rfis/1/watchers/":
+      case "/api/rfis/1/audit-log/":
+      case "/api/projects/1/members/":
+        return Promise.resolve({ data: [] });
+      default:
+        return Promise.reject(new Error(`Unexpected GET: ${url}`));
+    }
+  });
+}
+
 // Helper: render RfiDetail with the correct route params.
 function renderDetail(rfiId = "1") {
   return render(
@@ -73,8 +96,8 @@ beforeEach(() => {
   api.get.mockReset();
   api.patch.mockReset();
 
-  // Default: RFI fetch succeeds.
-  api.get.mockResolvedValue({ data: RFI });
+  // Default: every fetch succeeds.
+  mockGet();
 
   // jsdom stubs for the blob-download flow.
   window.URL.createObjectURL = vi.fn(() => "blob:fake-url");
@@ -109,25 +132,25 @@ describe("RfiDetail — rendering", () => {
   });
 
   it("shows the Submitted status badge", async () => {
-    api.get.mockResolvedValue({ data: { ...RFI, status: "submitted" } });
+    mockGet({ rfi: { ...RFI, status: "submitted" } });
     renderDetail();
     expect(await screen.findByTestId("rfi-status-badge")).toHaveTextContent("Submitted");
   });
 
   it("shows the Under Review status badge", async () => {
-    api.get.mockResolvedValue({ data: { ...RFI, status: "under_review" } });
+    mockGet({ rfi: { ...RFI, status: "under_review" } });
     renderDetail();
     expect(await screen.findByTestId("rfi-status-badge")).toHaveTextContent("Under Review");
   });
 
   it("shows the Responded status badge", async () => {
-    api.get.mockResolvedValue({ data: { ...RFI, status: "responded" } });
+    mockGet({ rfi: { ...RFI, status: "responded" } });
     renderDetail();
     expect(await screen.findByTestId("rfi-status-badge")).toHaveTextContent("Responded");
   });
 
   it("shows the Closed status badge for a closed RFI", async () => {
-    api.get.mockResolvedValue({ data: { ...RFI, status: "closed" } });
+    mockGet({ rfi: { ...RFI, status: "closed" } });
     renderDetail();
     expect(await screen.findByTestId("rfi-status-badge")).toHaveTextContent("Closed");
   });
@@ -157,7 +180,7 @@ describe("RfiDetail — Edit button", () => {
   });
 
   it("hides the Edit button for a closed RFI", async () => {
-    api.get.mockResolvedValue({ data: { ...RFI, status: "closed" } });
+    mockGet({ rfi: { ...RFI, status: "closed" } });
     renderDetail();
     await screen.findByText("Roof drainage clarification");
     expect(screen.queryByRole("button", { name: /edit/i })).toBeNull();
@@ -174,40 +197,37 @@ describe("RfiDetail — status transition button", () => {
   });
 
   it("shows 'Mark Under Review' when status is submitted", async () => {
-    api.get.mockResolvedValue({ data: { ...RFI, status: "submitted" } });
+    mockGet({ rfi: { ...RFI, status: "submitted" } });
     renderDetail();
     await screen.findByText("Roof drainage clarification");
     expect(screen.getByTestId("rfi-transition-btn")).toHaveTextContent("Mark Under Review");
   });
 
   it("shows no transition button when status is under_review (advance via Official Response)", async () => {
-    api.get.mockResolvedValue({ data: { ...RFI, status: "under_review" } });
+    mockGet({ rfi: { ...RFI, status: "under_review" } });
     renderDetail();
     await screen.findByText("Roof drainage clarification");
     expect(screen.queryByTestId("rfi-transition-btn")).toBeNull();
   });
 
   it("shows 'Close RFI' when status is responded", async () => {
-    api.get.mockResolvedValue({ data: { ...RFI, status: "responded" } });
+    mockGet({ rfi: { ...RFI, status: "responded" } });
     renderDetail();
     await screen.findByText("Roof drainage clarification");
     expect(screen.getByTestId("rfi-transition-btn")).toHaveTextContent("Close RFI");
   });
 
   it("shows no transition button when the RFI is closed", async () => {
-    api.get.mockResolvedValue({ data: { ...RFI, status: "closed" } });
+    mockGet({ rfi: { ...RFI, status: "closed" } });
     renderDetail();
     await screen.findByText("Roof drainage clarification");
     expect(screen.queryByTestId("rfi-transition-btn")).toBeNull();
   });
 
   it("calls the transition endpoint with the correct target status", async () => {
-    api.get.mockResolvedValue({ data: { ...RFI, status: "open" } });
     api.post = vi.fn().mockResolvedValue({});
     // After transition, reload returns submitted RFI
-    api.get
-      .mockResolvedValueOnce({ data: { ...RFI, status: "open" } })
-      .mockResolvedValueOnce({ data: { ...RFI, status: "submitted" } });
+    mockGet({ rfi: [{ ...RFI, status: "open" }, { ...RFI, status: "submitted" }] });
 
     renderDetail();
     await screen.findByText("Roof drainage clarification");
@@ -231,17 +251,12 @@ describe("RfiDetail — PDF export", () => {
   });
 
   it("shows the PDF button for closed RFIs too", async () => {
-    api.get.mockResolvedValue({ data: { ...RFI, status: "closed" } });
+    mockGet({ rfi: { ...RFI, status: "closed" } });
     renderDetail();
     expect(await screen.findByRole("button", { name: /export pdf/i })).toBeInTheDocument();
   });
 
   it("calls the PDF endpoint with the correct RFI id and responseType blob", async () => {
-    // Second get call is for the PDF blob.
-    api.get
-      .mockResolvedValueOnce({ data: RFI })          // initial RFI fetch
-      .mockResolvedValueOnce({ data: new Blob() });   // PDF blob
-
     renderDetail();
     await screen.findByText("Roof drainage clarification");
 
@@ -256,9 +271,7 @@ describe("RfiDetail — PDF export", () => {
   });
 
   it("shows 'Generating…' while the PDF request is in flight", async () => {
-    api.get
-      .mockResolvedValueOnce({ data: RFI })
-      .mockReturnValueOnce(new Promise(() => {})); // hang the PDF request
+    mockGet({ pdf: () => new Promise(() => {}) }); // hang the PDF request
 
     renderDetail();
     await screen.findByText("Roof drainage clarification");
@@ -268,9 +281,7 @@ describe("RfiDetail — PDF export", () => {
   });
 
   it("button is disabled while generating", async () => {
-    api.get
-      .mockResolvedValueOnce({ data: RFI })
-      .mockReturnValueOnce(new Promise(() => {}));
+    mockGet({ pdf: () => new Promise(() => {}) });
 
     renderDetail();
     await screen.findByText("Roof drainage clarification");
@@ -281,9 +292,7 @@ describe("RfiDetail — PDF export", () => {
   });
 
   it("shows a toast error when the PDF request fails", async () => {
-    api.get
-      .mockResolvedValueOnce({ data: RFI })
-      .mockRejectedValueOnce(new Error("Server error"));
+    mockGet({ pdf: () => Promise.reject(new Error("Server error")) });
 
     renderDetail();
     await screen.findByText("Roof drainage clarification");
@@ -297,9 +306,7 @@ describe("RfiDetail — PDF export", () => {
   });
 
   it("re-enables the button after a failed PDF request", async () => {
-    api.get
-      .mockResolvedValueOnce({ data: RFI })
-      .mockRejectedValueOnce(new Error("fail"));
+    mockGet({ pdf: () => Promise.reject(new Error("fail")) });
 
     renderDetail();
     await screen.findByText("Roof drainage clarification");
@@ -310,9 +317,9 @@ describe("RfiDetail — PDF export", () => {
   });
 
   it("creates an object URL on success (download flow)", async () => {
-    api.get
-      .mockResolvedValueOnce({ data: RFI })
-      .mockResolvedValueOnce({ data: new Blob(["fake"], { type: "application/pdf" }) });
+    mockGet({
+      pdf: () => Promise.resolve({ data: new Blob(["fake"], { type: "application/pdf" }) }),
+    });
 
     renderDetail();
     await screen.findByText("Roof drainage clarification");
@@ -323,9 +330,9 @@ describe("RfiDetail — PDF export", () => {
   });
 
   it("revokes the object URL after the download is triggered", async () => {
-    api.get
-      .mockResolvedValueOnce({ data: RFI })
-      .mockResolvedValueOnce({ data: new Blob(["fake"], { type: "application/pdf" }) });
+    mockGet({
+      pdf: () => Promise.resolve({ data: new Blob(["fake"], { type: "application/pdf" }) }),
+    });
 
     renderDetail();
     await screen.findByText("Roof drainage clarification");
