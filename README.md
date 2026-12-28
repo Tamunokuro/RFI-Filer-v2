@@ -28,7 +28,3 @@ Let's automate shall we? ▶️⚙️🔥
 ## Author 🧑🏽‍🦱
 - GitHub: [Tamunokuro](https://github.com/Tamunokuro)
 - Twitter: [tamuno___](https://twitter.com/tamuno____)
-- LinkedIn: [Joshua Blue-Jack](https://linkedin.com/in/linkedinhandle)
-
-## 🚀 Live Demo
-[Live Demo Link](https://budgetly-app.onrender) 😆 just kidding....we are still building
